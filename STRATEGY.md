@@ -48,7 +48,19 @@ at the top of the spike — small adds (0.03–0.05 SOL) into confirmed strength
   variance on the 6h final window — the prize needs one of the few runners, and
   this bot is built to be in them with size.
 
-## Verification
+## Verification (kit `grade-local --driver process`, official)
 
-- `grade-local --driver process` + `--stress 20` on the kit (see report back to
-  the top-level agent for the exact output).
+- Net PnL **+0.2779 SOL** (return +2.78%, 90% interval −0.11…+0.95 SOL),
+  100 fills over 42 coins, 42 round trips, win rate 11.9%, max drawdown 0.95%.
+- Fees 0.036 SOL curve + 0.011 SOL tx; at 2x fees +0.2278 SOL.
+- **Guardrails met:** 42 coins hold a round trip ≥0.01 SOL, drawdown 0.95% ≤ 50%.
+- L1 regrade reproduced byte for byte (deterministic); action_log_sha256
+  `a8dc358486ae7ba7d77648fb4de0bbac726c1204b8b8b2d54b06990178a3256a`.
+- `--stress 20` (block surrogates of the dev window): median −0.09, p10 −0.17,
+  p90 +0.07 SOL; 16 of 20 copies lost money; the dev score sits above 20/20
+  copies. Honest read: the win is concentrated — the top 3 coins made 99% of
+  the gains, and without them net PnL is −0.10 SOL. The score leans on this
+  window's own coins; it is not a forecast of the final window. The bot is a
+  concentrated runner-catcher by design: it only pays if the final window has
+  runners it catches. For comparison the house pilots on the same dev window:
+  momentum −9.49, reversion −4.07, sniper −0.46 SOL.

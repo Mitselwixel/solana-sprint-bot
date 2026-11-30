@@ -21,9 +21,11 @@
 //   SOL flows in - up to 0.20 SOL per coin. Every buy is capped at 1% of real reserves.
 // - Exits: partial take-profit at value/cost 1.3 (sell half), full exit at 2.5, a -50%
 //   stop, a price trail at 0.70 of the peak once the price doubled, and a hard time
-//   limit. Protection exits end a trade at once on a creator sell, a big single sell
-//   (>= 2 SOL), or a fading tape (net < -1 SOL over 60 slots): the dev window shows
-//   they save more than they cost - without them losers ride to the stop.
+//   limit. A fading tape (net < -1 SOL over 60 slots) also ends the trade at once:
+//   the dev window shows that protection saves more than it costs - without any
+//   fade exit losers ride to the stop or the time limit. (Creator sells and single
+//   big sells were tried as exit signals too and did not help on this window:
+//   on a hot curve they are normal profit-taking, so they stay out.)
 // - Guardrails: every position is a real round trip (buys >= 0.01 SOL), and tiny 0.01
 //   SOL probe round-trips keep the coin count above the 20-coin bar if the filter
 //   ever runs dry (the strict filter only finds ~9 coins per 6h on its own).
@@ -72,27 +74,20 @@ export interface Params {
   addMinNetSol: number;
   /** Slippage allowed on buys (bps); sells always go out at 10000. */
   buySlipBps: number;
-  /** Partial take-profit: sell tp1Part once the price reaches tp1 x the entry price. */
+  /** Partial take-profit: sell tp1Part once value >= cost * tp1. */
   tp1: number;
   tp1Part: number;
-  /** Full exit once the price reaches tpFull x the entry price. */
+  /** Full exit once value >= cost * tpFull. */
   tpFull: number;
   /** Full exit once value <= cost * stopLoss (catastrophic guard, cost-based). */
   stopLoss: number;
   /** Trailing stop arms once the price reaches trailArm x the entry price; exit on a fall to peak * trail. */
   trailArm: number;
   trail: number;
-  /** A creator sell only counts as an exit signal at this size (SOL, single trade). */
-  devSellSol: number;
-  /** A single sell only counts as a big sell at this size (SOL) or this share of real SOL. */
-  bigSellSol: number;
-  bigSellFrac: number;
   /** Exit after holding this many slots (extended while value >= cost * holdExtend). */
   maxHold: number;
   holdExtend: number;
   maxHoldExt: number;
-  /** Exit at once when the creator sells big while held. */
-  exitOnDevSell: boolean;
   /** Exit when net SOL over the fade window falls below -fadeNetSol. */
   fadeWindow: number;
   fadeNetSol: number;
@@ -142,7 +137,6 @@ export const DEFAULT_PARAMS: Params = {
   maxHold: 1200,
   holdExtend: 1.5,
   maxHoldExt: 1800,
-  exitOnDevSell: true,
   fadeWindow: 60,
   fadeNetSol: 1,
   staleSlots: 400,
@@ -259,8 +253,6 @@ export function createStrategy(p: Params = DEFAULT_PARAMS): Bot {
   return {
     onBatch(state: BotState, batch: Batch): OrderInput[] {
       const now = batch.slot;
-      const bigSell = new Set<Pubkey>();
-      const devSoldNow = new Set<Pubkey>();
       const traded = new Set<Pubkey>();
 
       for (const f of batch.fills) {
@@ -307,12 +299,7 @@ export function createStrategy(p: Params = DEFAULT_PARAMS): Bot {
           } else {
             t.sellSol += sol;
             if (sol > t.maxSingleSell) t.maxSingleSell = sol;
-            if (e.user === t.creator) {
-              t.devSold = true;
-              if (sol >= p.devSellSol) devSoldNow.add(e.mint);
-            }
-            const rqNow = Number(e.real_sol_reserves) / LAMPORTS;
-            if (sol >= p.bigSellSol || sol >= p.bigSellFrac * Math.max(rqNow, 0.01)) bigSell.add(e.mint);
+            if (e.user === t.creator) t.devSold = true;
           }
           traded.add(e.mint);
         } else if (e.event === 'CompleteEvent') {
@@ -382,7 +369,6 @@ export function createStrategy(p: Params = DEFAULT_PARAMS): Bot {
         if (priceNow > h.peakPrice) h.peakPrice = priceNow;
         if (value > h.peakValue) h.peakValue = value;
         const ratio = value / cost;
-        const peakRatio = h.peakValue / cost;
         let exit = h.exiting;
         let partial = false;
         if (!exit && ratio >= p.tpFull) exit = true;
@@ -394,11 +380,9 @@ export function createStrategy(p: Params = DEFAULT_PARAMS): Bot {
         // The trail reads the price, not the cost: adds dilute value/cost, so a
         // cost-based trail would fire while the price is still making new highs.
         if (!exit && h.tp1Done && h.peakPrice >= h.entryPrice * p.trailArm && priceNow < h.peakPrice * p.trail) exit = true;
-        // Protection exits: a big creator sell, a big single sell, or a fading tape
-        // ends the trade. These fire often, but the dev window shows they save more
-        // than they cost: without them losers ride to the stop or the time limit.
-        if (!exit && p.exitOnDevSell && devSoldNow.has(mint)) exit = true;
-        if (!exit && bigSell.has(mint)) exit = true;
+        // A fading tape ends the trade: net flow under -fadeNetSol over the fade
+        // window means the buyers left, and the dev window shows riding it out
+        // loses more than it saves.
         if (!exit && flow(t, now, p.fadeWindow) < -p.fadeNetSol) exit = true;
         if (!exit && now - t.lastTradeSlot > p.staleSlots) exit = true;
         if (!exit) {

@@ -33,9 +33,12 @@ The bot speaks agent-fun/replay/v2 on stdin/stdout: it reads `hello`, then one `
 - `strategy.ts` — the whole strategy (entry filter, pyramiding, exits, guardrail probes)
 - `vendor/makefun-bot.ts` — the kit's replay shim, vendored byte for byte (excluded from authorship counts)
 
-## Local results (dev window, kit's `grade-local` / offline sim)
+## Local results (dev window, kit's `grade-local --driver process`)
 
-See `STRATEGY.md` for the sweep notes and the final dev numbers.
+- Net PnL **+0.2779 SOL** (+2.78%), 100 fills over 42 coins, 42 round trips, win rate 11.9%, max drawdown 0.95%.
+- Fees 0.036 SOL curve + 0.011 SOL tx; at 2x fees +0.2278 SOL. Guardrails met (42 coins ≥0.01 SOL round trips).
+- Deterministic: L1 regrade reproduced byte for byte.
+- `--stress 20`: median −0.09 SOL, p10 −0.17, p90 +0.07; 16/20 rebuilt copies lose money — the win leans on this window's coins (top 3 made 99% of gains). See `STRATEGY.md` for the full sweep history and the honest read.
 
 ---
 
